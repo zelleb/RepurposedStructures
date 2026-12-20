@@ -1,0 +1,51 @@
+name: Fabric JAR
+
+on:
+  push:
+    branches:
+      - "26.3"
+      - "feature/**"
+      - "fix/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build Fabric JAR
+        run: ./gradlew :fabric:build
+      - name: Stage installable JAR and SHA-256
+        id: artifact
+        shell: bash
+        run: |
+          mod_id=$(sed -n 's/^mod_id=//p' gradle.properties)
+          mod_version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          mc_version=$(sed -n 's/^minecraft_version=//p' gradle.properties)
+          test -n "$mod_id" && test -n "$mod_version" && test -n "$mc_version" || exit 1
+          name="$mod_id-$mod_version+$mc_version-fabric"
+          jar="$name.jar"
+          mkdir -p artifact
+          cp -- "fabric/build/libs/$jar" "artifact/$jar"
+          cd artifact
+          sha256sum -- "$jar" > "$jar.sha256"
+          echo "name=$name-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: artifact/
+          if-no-files-found: error
