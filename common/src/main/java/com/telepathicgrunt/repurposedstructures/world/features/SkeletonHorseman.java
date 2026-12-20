@@ -1,17 +1,13 @@
 package com.telepathicgrunt.repurposedstructures.world.features;
 
-import com.google.common.collect.ImmutableList;
-import com.google.common.collect.Lists;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import com.telepathicgrunt.repurposedstructures.mixins.entities.EntityAccessor;
 import com.telepathicgrunt.repurposedstructures.utils.GeneralUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -24,7 +20,6 @@ import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
 
-import java.util.List;
 import java.util.Optional;
 
 
@@ -94,13 +89,9 @@ public record SkeletonHorseman(
                     origin.getY() + 1,
                     (double)origin.getZ() + 0.5D);
 
-            if (skeletonHorseEntity.getPassengers().isEmpty()) {
-                ((EntityAccessor)skeletonHorseEntity).repurposedstructures$setPassengers(ImmutableList.of(skeletonEntity));
-            }
-            else {
-                List<Entity> list = Lists.newArrayList(skeletonHorseEntity.getPassengers());
-                list.add(skeletonEntity);
-                ((EntityAccessor)skeletonHorseEntity).repurposedstructures$setPassengers(ImmutableList.copyOf(list));
+            // Link both sides before worldgen serializes the horse and its rider.
+            if (!skeletonEntity.startRiding(skeletonHorseEntity, true, false)) {
+                level.addFreshEntity(skeletonEntity);
             }
         }
 
