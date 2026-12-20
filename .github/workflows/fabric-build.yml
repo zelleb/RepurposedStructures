@@ -28,7 +28,9 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       - name: Build Fabric JAR
-        run: ./gradlew :fabric:build
+        run: |
+          chmod +x gradlew
+          ./gradlew :fabric:build
       - name: Stage installable JAR and SHA-256
         id: artifact
         shell: bash
