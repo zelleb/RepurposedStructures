@@ -149,8 +149,13 @@ public class GenericJigsawStructure extends Structure {
             ChunkGenerator chunkGenerator = context.chunkGenerator();
             NoiseColumn columnOfBlocks = chunkGenerator.getBaseColumn(centerOfChunk.getX(), centerOfChunk.getZ(), context.heightAccessor(), context.randomState());
             BlockState topBlock = Blocks.AIR.defaultBlockState();
-            for (int i = chunkGenerator.getMinY() + chunkGenerator.getGenDepth(); i > chunkGenerator.getMinY(); i--) {
-                topBlock = columnOfBlocks.getBlock(i);
+            int minY = chunkGenerator.getMinY();
+            for (int i = minY + chunkGenerator.getGenDepth() - 1; i >= minY; i--) {
+                BlockState state = columnOfBlocks.getBlock(i);
+                if (!state.isAir()) {
+                    topBlock = state;
+                    break;
+                }
             }
 
             if(!topBlock.getFluidState().isEmpty()) {
