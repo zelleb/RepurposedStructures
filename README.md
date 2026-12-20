@@ -77,6 +77,45 @@ dependencies {
 
 -------
 
+## Advanced Random Spread: multiple exclusion zones
+
+A structure set using `repurposed_structures:advanced_random_spread` can optionally
+specify `exclusion_zones` in its placement:
+
+```json
+{
+  "type": "repurposed_structures:advanced_random_spread",
+  "spacing": 40,
+  "separation": 15,
+  "salt": 12345,
+  "exclusion_zones": [
+    {"other_set": ["example:major"], "chunk_count": 7},
+    {"other_set": ["example:villages"], "chunk_count": 5},
+    {"other_set": "#example:secondary_sets", "chunk_count": 4},
+    {"other_set": ["example:small", "example:ambient"], "chunk_count": 3}
+  ]
+}
+```
+
+Each zone checks its own inclusive square radius (1–64 chunks). `other_set`
+uses the same structure-set holder syntax as `super_exclusion_zone`: a list of
+structure sets or a structure-set tag. Targets can come from any namespace
+and are resolved against the loaded registry. Only their placement is queried,
+so a target's own placement guards apply, but its biome eligibility and actual
+generated starts are not checked.
+
+The first matching target excludes the candidate; overlapping zones do not
+apply cumulatively. Keep references directed and acyclic, and use targets
+for the intended dimension. A self-reference or a cycle encountered during
+a new-zone check reports an error instead of recursing through that placement.
+The check does not validate unrelated placement graphs.
+
+An absent or empty list leaves old behavior unchanged. A nonempty list may
+not be combined with `exclusion_zone` or `super_exclusion_zone` on the same
+placement. Existing datapacks may continue using both legacy fields together.
+
+-------
+
 ## YourKit
 
 ![https://www.yourkit.com/images/yklogo.png](https://www.yourkit.com/images/yklogo.png)
