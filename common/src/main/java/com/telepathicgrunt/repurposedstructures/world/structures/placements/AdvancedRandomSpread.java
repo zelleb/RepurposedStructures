@@ -19,9 +19,15 @@ import net.minecraft.world.level.levelgen.structure.placement.AbstractSpreadingS
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadType;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public class AdvancedRandomSpread extends RandomSpreadStructurePlacement {
+    private static final ThreadLocal<Set<AdvancedRandomSpread>> ACTIVE_EXCLUSIONS = new ThreadLocal<>();
+
     public static final MapCodec<AdvancedRandomSpread> CODEC = RecordCodecBuilder.<AdvancedRandomSpread>mapCodec((instance) -> instance.group(
             Vec3i.offsetCodec(16).optionalFieldOf("locate_offset", Vec3i.ZERO).forGetter(AdvancedRandomSpread::locateOffset),
             AbstractSpreadingStructurePlacement.FrequencyReductionMethod.CODEC.optionalFieldOf("frequency_reduction_method", AbstractSpreadingStructurePlacement.FrequencyReductionMethod.DEFAULT).forGetter(AdvancedRandomSpread::frequencyReductionMethod),
@@ -32,10 +38,14 @@ public class AdvancedRandomSpread extends RandomSpreadStructurePlacement {
             Codec.intRange(0, Integer.MAX_VALUE).fieldOf("spacing").forGetter(AdvancedRandomSpread::spacing),
             Codec.intRange(0, Integer.MAX_VALUE).fieldOf("separation").forGetter(AdvancedRandomSpread::separation),
             RandomSpreadType.CODEC.optionalFieldOf("spread_type", RandomSpreadType.LINEAR).forGetter(AdvancedRandomSpread::spreadType),
-            Codec.intRange(0, Integer.MAX_VALUE).optionalFieldOf("min_distance_from_world_origin").forGetter(AdvancedRandomSpread::minDistanceFromWorldOrigin)
+            Codec.intRange(0, Integer.MAX_VALUE).optionalFieldOf("min_distance_from_world_origin").forGetter(AdvancedRandomSpread::minDistanceFromWorldOrigin),
+            ExclusionBand.CODEC.listOf().optionalFieldOf("exclusion_zones", List.of()).forGetter(placement -> placement.exclusionZones)
     ).apply(instance, AdvancedRandomSpread::new)).validate(AdvancedRandomSpread::validate);
 
     private static DataResult<AdvancedRandomSpread> validate(AdvancedRandomSpread c) {
+        if (!c.exclusionZones.isEmpty() && (c.exclusionZone().isPresent() || c.superExclusionZone().isPresent())) {
+            return DataResult.error(() -> "exclusion_zones cannot be combined with exclusion_zone or super_exclusion_zone");
+        }
         return c.spacing <= c.separation ? DataResult.error(() -> "Spacing has to be larger than separation") : DataResult.success(c);
     }
 
@@ -44,6 +54,7 @@ public class AdvancedRandomSpread extends RandomSpreadStructurePlacement {
     private final RandomSpreadType spreadType;
     private final Optional<Integer> minDistanceFromWorldOrigin;
     private final Optional<SuperExclusionZone> superExclusionZone;
+    private final List<ExclusionBand> exclusionZones;
 
     public AdvancedRandomSpread(Vec3i locationOffset,
                                 AbstractSpreadingStructurePlacement.FrequencyReductionMethod frequencyReductionMethod,
@@ -56,12 +67,28 @@ public class AdvancedRandomSpread extends RandomSpreadStructurePlacement {
                                 RandomSpreadType spreadType,
                                 Optional<Integer> minDistanceFromWorldOrigin
     ) {
+        this(locationOffset, frequencyReductionMethod, frequency, salt, exclusionZone, superExclusionZone,
+                spacing, separation, spreadType, minDistanceFromWorldOrigin, List.of());
+    }
+
+    private AdvancedRandomSpread(Vec3i locationOffset,
+                                 AbstractSpreadingStructurePlacement.FrequencyReductionMethod frequencyReductionMethod,
+                                 float frequency,
+                                 int salt,
+                                 Optional<ExclusionZone> exclusionZone,
+                                 Optional<SuperExclusionZone> superExclusionZone,
+                                 int spacing,
+                                 int separation,
+                                 RandomSpreadType spreadType,
+                                 Optional<Integer> minDistanceFromWorldOrigin,
+                                 List<ExclusionBand> exclusionZones) {
         super(locationOffset, frequencyReductionMethod, frequency, salt, exclusionZone, spacing, separation, spreadType);
         this.spacing = spacing;
         this.separation = separation;
         this.spreadType = spreadType;
         this.minDistanceFromWorldOrigin = minDistanceFromWorldOrigin;
         this.superExclusionZone = superExclusionZone;
+        this.exclusionZones = List.copyOf(exclusionZones);
 
         if (spacing <= separation) {
             throw new RuntimeException("""
@@ -97,13 +124,56 @@ public class AdvancedRandomSpread extends RandomSpreadStructurePlacement {
     }
 
     @Override
-    public boolean isStructureChunk(ChunkGeneratorStructureState chunkGeneratorStructureState, int i, int j) {
-        if (!super.isStructureChunk(chunkGeneratorStructureState, i, j)) {
-            return false;
+    public boolean isStructureChunk(ChunkGeneratorStructureState state, int x, int z) {
+        Set<AdvancedRandomSpread> active = ACTIVE_EXCLUSIONS.get();
+        if (active == null) {
+            // Check the ordinary gates before allocating a call path for a candidate.
+            if (!passesLegacyPlacement(state, x, z)) {
+                return false;
+            }
+            if (this.exclusionZones.isEmpty()) {
+                return true;
+            }
         }
-        else {
-            return this.superExclusionZone.isEmpty() || !this.superExclusionZone.get().isPlacementForbidden(chunkGeneratorStructureState, i, j);
+
+        // Track the call path, not chunks or previously visited siblings. A cycle can revisit a
+        // placement at a different chunk, including through vanilla or another mod's guards.
+        boolean root = active == null;
+        if (root) {
+            active = Collections.newSetFromMap(new IdentityHashMap<>());
+            ACTIVE_EXCLUSIONS.set(active);
         }
+        if (!active.add(this)) {
+            throw new IllegalStateException("Cyclic structure-set exclusion involving advanced random spread (salt " + this.salt() + ")");
+        }
+        try {
+            if (!root && !passesLegacyPlacement(state, x, z)) {
+                return false;
+            }
+            for (ExclusionBand zone : this.exclusionZones) {
+                for (Holder<StructureSet> target : zone.otherSet()) {
+                    if (target.value().placement() == this) {
+                        throw new IllegalStateException("exclusion_zones cannot target its own structure set: "
+                                + target.unwrapKey().map(Object::toString).orElse("inline set (salt " + this.salt() + ")"));
+                    }
+                    if (state.hasStructureChunkInRange(target, x, z, zone.chunkCount())) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+        finally {
+            active.remove(this);
+            if (root) {
+                ACTIVE_EXCLUSIONS.remove();
+            }
+        }
+    }
+
+    private boolean passesLegacyPlacement(ChunkGeneratorStructureState state, int x, int z) {
+        return super.isStructureChunk(state, x, z)
+                && (this.superExclusionZone.isEmpty() || !this.superExclusionZone.get().isPlacementForbidden(state, x, z));
     }
 
     @Override
@@ -137,6 +207,13 @@ public class AdvancedRandomSpread extends RandomSpreadStructurePlacement {
     @Override
     public MapCodec<RandomSpreadStructurePlacement> codec() {
         return (MapCodec<RandomSpreadStructurePlacement>)(Object)CODEC;
+    }
+
+    private record ExclusionBand(HolderSet<StructureSet> otherSet, int chunkCount) {
+        private static final Codec<ExclusionBand> CODEC = RecordCodecBuilder.create(builder -> builder.group(
+                RegistryCodecs.holderSet(Registries.STRUCTURE_SET, StructureSet.DIRECT_CODEC).fieldOf("other_set").forGetter(ExclusionBand::otherSet),
+                Codec.intRange(1, 64).fieldOf("chunk_count").forGetter(ExclusionBand::chunkCount)
+        ).apply(builder, ExclusionBand::new));
     }
 
     public record SuperExclusionZone(HolderSet<StructureSet> otherSet, int chunkCount, Optional<Integer> allowedChunkCount) {
