@@ -9,6 +9,9 @@ import com.telepathicgrunt.repurposedstructures.RepurposedStructures;
 import com.telepathicgrunt.repurposedstructures.misc.mobspawners.MobSpawnerManager;
 import com.telepathicgrunt.repurposedstructures.mixins.structures.TemplateAccessor;
 import com.telepathicgrunt.repurposedstructures.utils.GeneralUtils;
+import com.telepathicgrunt.repurposedstructures.world.processors.CeilingVinePostProcessor;
+import com.telepathicgrunt.repurposedstructures.world.processors.RemoveFloatingBlocksProcessor;
+import com.telepathicgrunt.repurposedstructures.world.structures.MineshaftWriteProtection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
@@ -38,6 +41,7 @@ import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessorList;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
@@ -197,20 +201,42 @@ public record NbtDungeon(
             StructurePlaceSettings placementsettings = (new StructurePlaceSettings()).setRotation(rotation).setRotationPivot(halfLengths).setIgnoreEntities(false);
             Optional<StructureProcessorList> processorOptional = processorListRegistry.getOptional(processor);
             processorOptional.orElse(processorListRegistry.getValue(emptyKey)).list().forEach(placementsettings::addProcessor); // add all processors
-            BlockPos finalPos = mutable.set(position).move(-halfLengths.getX(), 0, -halfLengths.getZ());
-            template.get().placeInWorld(level, finalPos, finalPos, placementsettings, random, Block.UPDATE_CLIENTS);
+            BlockPos finalPos = position.offset(-halfLengths.getX(), 0, -halfLengths.getZ());
+            var postProcessors = processorListRegistry.getOptional(postProcessor)
+                    .orElse(processorListRegistry.getValue(emptyKey)).list();
+            BoundingBox room = template.get().getBoundingBox(placementsettings, finalPos);
+            // Wall loot can also connect to the neighbouring block. For the shipped
+            // odd-width templates both the loot and its floor are inside the room.
+            if (maxNumOfChests > 0) {
+                room.encapsulate(position.offset(-halfLengthsRotated.getX(), 0, -halfLengthsRotated.getZ()));
+                room.encapsulate(position.offset(
+                        Math.max(fullLengths.getX() - 2, 1) - halfLengthsRotated.getX() + 1,
+                        Math.max(fullLengths.getY() - 1, 1) - 1,
+                        Math.max(fullLengths.getZ() - 2, 1) - halfLengthsRotated.getZ() + 1));
+            }
+            // These native processors have writes beyond the template's outer blocks.
+            if (placementsettings.getProcessors().stream().anyMatch(RemoveFloatingBlocksProcessor.class::isInstance)) {
+                room = room.inflatedBy(1, 0, 1);
+            }
+            if (postProcessors.stream().anyMatch(CeilingVinePostProcessor.class::isInstance)) {
+                BoundingBox vines = template.get().getBoundingBox(placementsettings, finalPos).inflatedBy(1, 0, 1);
+                room.encapsulate(vines);
+                room.encapsulate(vines.moved(0, -3, 0));
+            }
 
-            // Post-processors
-            // For all processors that are sensitive to neighboring blocks such as vines.
-            // Post processors will place the blocks themselves so we will not do anything with the return of Structure.process
-            placementsettings.clearProcessors();
-            Optional<StructureProcessorList> postProcessorOptional = processorListRegistry.getOptional(postProcessor);
-            postProcessorOptional.orElse(processorListRegistry.getValue(emptyKey)).list().forEach(placementsettings::addProcessor); // add all post processors
-            List<StructureTemplate.StructureBlockInfo> list = placementsettings.getRandomPalette(((TemplateAccessor) template.get()).repurposedstructures$getPalettes(), mutable).blocks();
-            StructureTemplate.processBlockInfos(level, mutable, mutable, placementsettings, list);
+            BlockPos roomCenter = position;
+            return MineshaftWriteProtection.placeDungeon(level, room, () -> {
+                template.get().placeInWorld(level, finalPos, finalPos, placementsettings, random, Block.UPDATE_CLIENTS);
 
-            spawnLootBlocks(level, random, position, fullLengths, halfLengthsRotated, mutable);
-            return true;
+                // Post processors place the blocks themselves; the returned block list is not used.
+                placementsettings.clearProcessors();
+                postProcessors.forEach(placementsettings::addProcessor);
+                List<StructureTemplate.StructureBlockInfo> list = placementsettings
+                        .getRandomPalette(((TemplateAccessor) template.get()).repurposedstructures$getPalettes(), finalPos).blocks();
+                StructureTemplate.processBlockInfos(level, finalPos, finalPos, placementsettings, list);
+
+                spawnLootBlocks(level, random, roomCenter, fullLengths, halfLengthsRotated, mutable);
+            });
         }
 
         return false;
