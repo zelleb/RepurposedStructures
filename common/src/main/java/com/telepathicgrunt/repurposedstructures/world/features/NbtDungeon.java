@@ -10,7 +10,6 @@ import com.telepathicgrunt.repurposedstructures.misc.mobspawners.MobSpawnerManag
 import com.telepathicgrunt.repurposedstructures.mixins.structures.TemplateAccessor;
 import com.telepathicgrunt.repurposedstructures.utils.GeneralUtils;
 import com.telepathicgrunt.repurposedstructures.world.processors.CeilingVinePostProcessor;
-import com.telepathicgrunt.repurposedstructures.world.processors.RemoveFloatingBlocksProcessor;
 import com.telepathicgrunt.repurposedstructures.world.structures.MineshaftWriteProtection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -204,7 +203,9 @@ public record NbtDungeon(
             BlockPos finalPos = position.offset(-halfLengths.getX(), 0, -halfLengths.getZ());
             var postProcessors = processorListRegistry.getOptional(postProcessor)
                     .orElse(processorListRegistry.getValue(emptyKey)).list();
-            BoundingBox room = template.get().getBoundingBox(placementsettings, finalPos);
+            // Vanilla's template edge-shape pass can rewrite the adjacent block,
+            // including above/below the template. The same halo covers side cleanup.
+            BoundingBox room = template.get().getBoundingBox(placementsettings, finalPos).inflatedBy(1);
             // Wall loot can also connect to the neighbouring block. For the shipped
             // odd-width templates both the loot and its floor are inside the room.
             if (maxNumOfChests > 0) {
@@ -214,10 +215,7 @@ public record NbtDungeon(
                         Math.max(fullLengths.getY() - 1, 1) - 1,
                         Math.max(fullLengths.getZ() - 2, 1) - halfLengthsRotated.getZ() + 1));
             }
-            // These native processors have writes beyond the template's outer blocks.
-            if (placementsettings.getProcessors().stream().anyMatch(RemoveFloatingBlocksProcessor.class::isInstance)) {
-                room = room.inflatedBy(1, 0, 1);
-            }
+            // Ceiling vines can reach farther down than the edge-shape halo.
             if (postProcessors.stream().anyMatch(CeilingVinePostProcessor.class::isInstance)) {
                 BoundingBox vines = template.get().getBoundingBox(placementsettings, finalPos).inflatedBy(1, 0, 1);
                 room.encapsulate(vines);
