@@ -5,9 +5,15 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.telepathicgrunt.repurposedstructures.configs.RSMainConfig;
 import com.telepathicgrunt.repurposedstructures.services.PlatformService;
+import com.telepathicgrunt.repurposedstructures.world.structures.MineshaftWriteProtection;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = WorldGenRegion.class, priority = 1200)
 public class WorldGenRegionMixin {
@@ -30,5 +36,16 @@ public class WorldGenRegionMixin {
         if (RSMainConfig.disableLogspamHiding || PlatformService.INSTANCE.isDevEnvironment()) {
             original.call(instance, chunkX, chunkZ);
         }
+    }
+
+    @Inject(method = "setBlock", at = @At("HEAD"), cancellable = true)
+    private void repurposedstructures_protectMineshaftWrite(BlockPos pos, BlockState state, int flags, int limit,
+            CallbackInfoReturnable<Boolean> cir) {
+        if (MineshaftWriteProtection.blocks((WorldGenRegion)(Object)this, pos)) cir.setReturnValue(false);
+    }
+
+    @Inject(method = "addFreshEntity", at = @At("HEAD"), cancellable = true)
+    private void repurposedstructures_protectMineshaftEntity(Entity entity, CallbackInfoReturnable<Boolean> cir) {
+        if (MineshaftWriteProtection.blocks((WorldGenRegion)(Object)this, entity.blockPosition())) cir.setReturnValue(false);
     }
 }

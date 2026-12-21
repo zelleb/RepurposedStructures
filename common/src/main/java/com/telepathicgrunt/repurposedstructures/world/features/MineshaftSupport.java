@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.telepathicgrunt.repurposedstructures.modinit.RSTags;
+import com.telepathicgrunt.repurposedstructures.world.structures.MineshaftWriteProtection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -70,7 +71,7 @@ public record MineshaftSupport(
             for (int i = 0; i <= 2; i++) {
                 BlockState checkArchState = chunk.getBlockState(mutable.move(Direction.UP));
                 if (i < 2 ? checkArchState.getBlock() == fenceState.getBlock() : archBlocks.contains(checkArchState.getBlock())) {
-                    chunk.setBlockState(mutable, removalState, Block.UPDATE_CLIENTS);
+                    setSupportBlock(level, chunk, mutable, removalState, Block.UPDATE_CLIENTS);
                     blockOffAirIfWaterBased(mutable, world);
                 }
             }
@@ -79,7 +80,7 @@ public record MineshaftSupport(
                 if (ChunkPos.containing(mutable).equals(chunk.getPos())) {
                     BlockState checkArchState = chunk.getBlockState(mutable);
                     if (archBlocks.contains(checkArchState.getBlock())) {
-                        chunk.setBlockState(mutable, removalState, Block.UPDATE_CLIENTS);
+                        setSupportBlock(level, chunk, mutable, removalState, Block.UPDATE_CLIENTS);
                         blockOffAirIfWaterBased(mutable, world);
                     }
                 }
@@ -130,7 +131,7 @@ public record MineshaftSupport(
                     if (pillarBlockFinal.hasProperty(BlockStateProperties.WATERLOGGED)) {
                         pillarBlockFinal = pillarBlockFinal.setValue(BlockStateProperties.WATERLOGGED, chunk.getBlockState(pillarPos).getFluidState().is(FluidTags.WATER));
                     }
-                    chunk.setBlockState(pillarPos, pillarBlockFinal, Block.UPDATE_CLIENTS);
+                    setSupportBlock(level, chunk, pillarPos, pillarBlockFinal, Block.UPDATE_CLIENTS);
                     pillarPos.move(Direction.DOWN);
                 }
             } else {
@@ -166,10 +167,10 @@ public record MineshaftSupport(
                         if (fenceBlockFinal.hasProperty(BlockStateProperties.WATERLOGGED)) {
                             fenceBlockFinal = fenceBlockFinal.setValue(BlockStateProperties.WATERLOGGED, chunk.getBlockState(chainPos).getFluidState().is(FluidTags.WATER));
                         }
-                        chunk.setBlockState(chainPos, fenceBlockFinal, Block.UPDATE_CLIENTS);
+                        setSupportBlock(level, chunk, chainPos, fenceBlockFinal, Block.UPDATE_CLIENTS);
                         chainPos.move(Direction.UP);
                         while (chainPos.getY() < mutable.getY()) {
-                            chunk.setBlockState(
+                            setSupportBlock(level, chunk,
                                     chainPos,
                                     Blocks.IRON_CHAIN.defaultBlockState()
                                             .setValue(BlockStateProperties.WATERLOGGED,
@@ -183,6 +184,10 @@ public record MineshaftSupport(
         }
 
         return true;
+    }
+
+    private static void setSupportBlock(WorldGenLevel level, ChunkAccess chunk, BlockPos pos, BlockState state, int flags) {
+        if (!MineshaftWriteProtection.blocks(level, pos)) chunk.setBlockState(pos, state, flags);
     }
 
     private void blockOffAirIfWaterBased(BlockPos.MutableBlockPos mutable, WorldGenLevel world) {
