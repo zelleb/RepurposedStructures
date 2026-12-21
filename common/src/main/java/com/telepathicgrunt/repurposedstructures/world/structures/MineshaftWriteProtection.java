@@ -10,6 +10,7 @@ import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -23,6 +24,8 @@ public final class MineshaftWriteProtection {
     // Vanilla createReferences and the FEATURES step's direct STRUCTURE_STARTS dependency.
     private static final int START_RADIUS = 8;
     private static final int WRITE_RADIUS = 1;
+
+    private static final ThreadLocal<Scope> DUNGEON = new ThreadLocal<>();
 
     private MineshaftWriteProtection() {}
 
@@ -41,6 +44,45 @@ public final class MineshaftWriteProtection {
             if (previous == null) ACTIVE.remove();
             else ACTIVE.set(previous);
         }
+    }
+
+    public static boolean rejectsDungeon(WorldGenLevel level, BoundingBox room) {
+        Scope scope = dungeonScope(level);
+        return scope != null && scope.intersects(room);
+    }
+
+    public static boolean placeDungeon(WorldGenLevel level, BoundingBox room, Runnable place) {
+        Scope scope = dungeonScope(level);
+        if (scope == null) {
+            place.run();
+            return true;
+        }
+        if (scope.intersects(room)) return false;
+
+        // RS's floating-plant cleanup can continue above the room. Keep those
+        // incidental writes out of protected pieces too, without truncating the room.
+        Scope previous = DUNGEON.get();
+        try {
+            DUNGEON.set(scope);
+            place.run();
+            return true;
+        } finally {
+            if (previous == null) DUNGEON.remove();
+            else DUNGEON.set(previous);
+        }
+    }
+
+    public static boolean blocksDungeonCleanup(LevelReader level, BlockPos pos) {
+        return blocks(DUNGEON.get(), level, pos);
+    }
+
+    private static Scope dungeonScope(WorldGenLevel level) {
+        if (!(level instanceof WorldGenRegion region)) return null;
+        Registry<Structure> registry = region.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+        var targets = registry.get(RSTags.MINESHAFT_PROTECTED);
+        if (targets.isEmpty() || targets.get().size() == 0) return null;
+        return new Scope(region, region.getLevel().structureManager(), registry, targets.get(),
+                registry.get(RSTags.RS_MINESHAFTS).orElse(null), region.getCenter());
     }
 
     private static Scope scope(Structure writer, WorldGenRegion region, StructureManager manager, ChunkPos target) {
@@ -64,7 +106,10 @@ public final class MineshaftWriteProtection {
     }
 
     public static boolean blocks(LevelReader level, BlockPos pos) {
-        Scope scope = ACTIVE.get();
+        return blocks(ACTIVE.get(), level, pos);
+    }
+
+    private static boolean blocks(Scope scope, LevelReader level, BlockPos pos) {
         if (scope == null || scope.region != level) return false;
         int x = pos.getX() >> 4;
         int z = pos.getZ() >> 4;
@@ -88,6 +133,23 @@ public final class MineshaftWriteProtection {
         private Scope(WorldGenRegion region, StructureManager manager, Registry<Structure> registry,
                       HolderSet<Structure> targets, HolderSet<Structure> rsMineshafts, ChunkPos center) {
             this(region, manager, registry, targets, rsMineshafts, center, new Long2ObjectOpenHashMap<>());
+        }
+
+        private boolean intersects(BoundingBox box) {
+            int minX = Math.max(box.minX() >> 4, this.center.x() - WRITE_RADIUS);
+            int maxX = Math.min(box.maxX() >> 4, this.center.x() + WRITE_RADIUS);
+            int minZ = Math.max(box.minZ() >> 4, this.center.z() - WRITE_RADIUS);
+            int maxZ = Math.min(box.maxZ() >> 4, this.center.z() + WRITE_RADIUS);
+            for (int x = minX; x <= maxX; ++x) {
+                for (int z = minZ; z <= maxZ; ++z) {
+                    Zone zone = this.zone(new ChunkPos(x, z));
+                    if (zone.incomplete) return true;
+                    for (BoundingBox piece : zone.boxes) {
+                        if (piece.intersects(box)) return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private Zone zone(ChunkPos target) {

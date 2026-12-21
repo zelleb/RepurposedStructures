@@ -2,6 +2,7 @@ package com.telepathicgrunt.repurposedstructures.world.processors;
 
 import com.mojang.serialization.MapCodec;
 import com.telepathicgrunt.repurposedstructures.modinit.RSProcessors;
+import com.telepathicgrunt.repurposedstructures.world.structures.MineshaftWriteProtection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.WorldGenRegion;
@@ -40,6 +41,7 @@ public class RemoveFloatingBlocksProcessor implements StructureProcessor {
 
             // detects the invalidly placed blocks
             while(mutable.getY() < level.getHeight() && !aboveWorldState.canSurvive(level, mutable)) {
+                if (MineshaftWriteProtection.blocksDungeonCleanup(level, mutable)) break;
                 cachedChunk.setBlockState(mutable, structureBlockInfoWorld.state(), Block.UPDATE_CLIENTS);
                 aboveWorldState = level.getBlockState(mutable.move(Direction.UP));
             }
