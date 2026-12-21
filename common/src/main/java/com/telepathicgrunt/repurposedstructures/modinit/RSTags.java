@@ -45,6 +45,8 @@ public final class RSTags {
             Identifier.fromNamespaceAndPath(RepurposedStructures.MODID, "larger_locate_search"));
 
 
+    public static final TagKey<Structure> RS_MINESHAFTS = TagKey.create(Registries.STRUCTURE,
+            Identifier.fromNamespaceAndPath(RepurposedStructures.MODID, "collections/mineshafts"));
     public static final TagKey<Structure> MINESHAFT_PROTECTED = TagKey.create(Registries.STRUCTURE,
             Identifier.fromNamespaceAndPath(RepurposedStructures.MODID, "mineshaft_protected"));
 

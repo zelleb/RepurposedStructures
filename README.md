@@ -116,6 +116,30 @@ placement. Existing datapacks may continue using both legacy fields together.
 
 -------
 
+## Optional mineshaft write protection
+
+Datapacks can populate the structure tag
+`data/repurposed_structures/tags/worldgen/structure/mineshaft_protected.json`.
+For example:
+
+```json
+{
+  "replace": false,
+  "values": ["minecraft:trial_chambers"]
+}
+```
+
+The built-in tag is empty. Vanilla and RS mineshafts respect it; mineshafts
+do not protect each other. The protection uses pieces of valid starts, not
+candidate positions or whole structure sets. It applies only during worldgen
+placement, not to existing blocks, and does not change placement, selection,
+or the piece graph. A clipped passage can end at a protected piece; this is
+not a guarantee of walkable connections. Saved piece boxes remain unchanged.
+An auxiliary write into a neighbor is skipped if its protected reference is
+outside the current generation step’s readable structure-start range.
+
+-------
+
 ## YourKit
 
 ![https://www.yourkit.com/images/yklogo.png](https://www.yourkit.com/images/yklogo.png)

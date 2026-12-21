@@ -6,6 +6,7 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.telepathicgrunt.repurposedstructures.modinit.RSProcessors;
 import com.telepathicgrunt.repurposedstructures.utils.GeneralUtils;
+import com.telepathicgrunt.repurposedstructures.world.structures.MineshaftWriteProtection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -75,6 +76,7 @@ public class CloseOffFluidSourcesProcessor implements StructureProcessor {
                 if(ignoreDown && direction == Direction.DOWN) continue;
 
                 mutable.set(structureBlockInfoWorld.pos()).move(direction);
+                if (MineshaftWriteProtection.blocks(level, mutable)) continue;
                 if (mutable.getY() < currentChunk.getMinY() || mutable.getY() >= currentChunk.getMaxY()) {
                     continue;
                 }
