@@ -15,7 +15,7 @@ public abstract class MineshaftCorridorMixin {
             target = "Lnet/minecraft/world/level/levelgen/structure/structures/MineshaftPieces$MineShaftCorridor;isInterior(Lnet/minecraft/world/level/LevelReader;IIILnet/minecraft/world/level/levelgen/structure/BoundingBox;)Z",
             ordinal = 0))
     private boolean repurposedstructures_protectSpawner(boolean interior, @Local(argsOnly = true) WorldGenLevel level,
-            @Local BlockPos pos) {
+            @Local(index = 18) BlockPos pos) {
         return interior && !MineshaftWriteProtection.blocks(level, pos);
     }
 }
